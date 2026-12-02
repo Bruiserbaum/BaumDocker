@@ -1,0 +1,60 @@
+# Frigate NVR — local AI object detection for IP cameras, integrated with Home Assistant
+# Built for the Turing RK1 (RK3588): uses the -rk image, the RK3588 NPU for
+# detection, and the Rockchip VPU (rkmpp) for video decode.
+# Config + recordings live on the RK1's local NVMe (see setup.sh).
+# See .env.example for required variables.
+#
+# Deployed via Portainer as a standalone (non-Swarm) stack on the RK1. Swarm
+# services would silently drop privileged/devices/shm_size, which Frigate needs.
+# All paths are absolute host paths, so nothing depends on Portainer's repo clone.
+# config.yml must already exist on the host — run setup.sh on the RK1 first.
+
+services:
+
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:${FRIGATE_VERSION:-stable}-rk
+    container_name: frigate
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # Frame cache. ~210MB covers 2 cameras detecting at 720p; raise it for more
+    # cameras or higher detect resolutions (bus errors in the log = too small).
+    shm_size: ${FRIGATE_SHM_SIZE:-512mb}
+
+    # Start privileged while getting things working. Once detection and hwaccel
+    # are confirmed in the logs, comment this out and uncomment security_opt +
+    # devices + the /sys mount below (the least-privilege setup from the docs).
+    privileged: true
+    # security_opt:
+    #   - apparmor=unconfined
+    #   - systempaths=unconfined
+    # devices:
+    #   - /dev/dri          # VPU (renderD128) + NPU (renderD129)
+    #   - /dev/dma_heap
+    #   - /dev/rga
+    #   - /dev/mpp_service
+
+    ports:
+      - "8971:8971"     # Authenticated UI + API (use this for NPM and Home Assistant)
+      - "8554:8554"     # RTSP restream (go2rtc) — Home Assistant live view pulls from here
+      - "8555:8555/tcp" # WebRTC
+      - "8555:8555/udp" # WebRTC
+      # - "5000:5000"   # Unauthenticated UI + API — only expose on a trusted network
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      # config.yml + SQLite DB + model cache — on NVMe
+      - ${FRIGATE_CONFIG_PATH:-/mnt/nvme/frigate/config}:/config
+      # Recordings, snapshots, exports — on NVMe
+      - ${FRIGATE_MEDIA_PATH:-/mnt/nvme/frigate/media}:/media/frigate
+      # Recording segment cache in RAM (saves NVMe write wear)
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 1000000000
+      # - /sys/:/sys/:ro  # needed once privileged is removed
+    environment:
+      TZ: ${TZ:-America/Chicago}
+      # Referenced from config.yml as {FRIGATE_MQTT_USER} etc.
+      FRIGATE_MQTT_USER: ${FRIGATE_MQTT_USER}
+      FRIGATE_MQTT_PASSWORD: ${FRIGATE_MQTT_PASSWORD}
+      FRIGATE_RTSP_USER: ${FRIGATE_RTSP_USER:-admin}
+      FRIGATE_RTSP_PASSWORD: ${FRIGATE_RTSP_PASSWORD}

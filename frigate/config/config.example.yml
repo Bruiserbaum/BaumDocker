@@ -1,0 +1,80 @@
+# Frigate config for the Turing RK1 (RK3588).
+# setup.sh copies this to $FRIGATE_CONFIG_PATH/config.yml on first run.
+# After that, edit the live copy (or use the Frigate UI's config editor).
+# {FRIGATE_*} values are substituted from the container environment.
+
+mqtt:
+  enabled: true
+  host: 192.168.1.10   # REPLACE: Home Assistant / Mosquitto broker IP
+  port: 1883
+  user: "{FRIGATE_MQTT_USER}"
+  password: "{FRIGATE_MQTT_PASSWORD}"
+
+# Plain HTTP on 8971 (still login-protected). Needed for the Home Assistant
+# integration to connect over LAN; terminate HTTPS at Nginx Proxy Manager instead.
+tls:
+  enabled: false
+
+# RK3588 NPU. num_cores: 0 lets the runtime pick cores automatically.
+# With no model: block, Frigate downloads its default RKNN model on first start
+# into /config/model_cache and runs offline afterwards.
+detectors:
+  rknn:
+    type: rknn
+    num_cores: 0
+
+# Rockchip VPU hardware decode
+ffmpeg:
+  hwaccel_args: preset-rkmpp
+
+record:
+  enabled: true
+  retain:
+    days: 7
+    mode: motion
+  alerts:
+    retain:
+      days: 30
+  detections:
+    retain:
+      days: 30
+
+snapshots:
+  enabled: true
+  retain:
+    default: 30
+
+objects:
+  track:
+    - person
+    - car
+    - dog
+    - cat
+
+# go2rtc restreams each camera once, so the camera only serves one connection
+# and Home Assistant / the UI get low-latency live view.
+go2rtc:
+  streams:
+    front_door:
+      - rtsp://{FRIGATE_RTSP_USER}:{FRIGATE_RTSP_PASSWORD}@192.168.1.100:554/stream1   # main (high-res)
+    front_door_sub:
+      - rtsp://{FRIGATE_RTSP_USER}:{FRIGATE_RTSP_PASSWORD}@192.168.1.100:554/stream2   # sub (low-res)
+
+cameras:
+  front_door:
+    enabled: true
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/front_door
+          input_args: preset-rtsp-restream
+          roles:
+            - record
+        - path: rtsp://127.0.0.1:8554/front_door_sub
+          input_args: preset-rtsp-restream
+          roles:
+            - detect
+    detect:
+      enabled: true
+      width: 640
+      height: 360
+      fps: 5
