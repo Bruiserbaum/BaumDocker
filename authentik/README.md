@@ -32,7 +32,7 @@ Fill in the required values:
 |----------|----------------|
 | `AUTHENTIK_SECRET_KEY` | `openssl rand -hex 32` |
 | `PG_PASS` | `openssl rand -hex 32` |
-| `AUTHENTIK_TAG` | Defaults to `latest`. Pin to a specific version if needed (e.g. `2026.2.1`) |
+| `AUTHENTIK_TAG` | The exact version to run, e.g. `2026.2.1`. Don't use `latest`: a redeploy or a restore would jump versions |
 
 ### 2. Create local directories
 
@@ -60,27 +60,20 @@ After setup, the main admin panel is at `http://<your-server-ip>:9100`.
 
 ## Updating
 
-> **⚠ Do not skip major version series.** Jumping directly from e.g. `2024.12.x` to `2026.2.x` will cause gunicorn to fail at startup because the database migration chain is broken. You must upgrade through each year's release series.
+> **⚠ Do not skip major version series.** Jumping directly from e.g. `2024.12.x` to `2026.2.x` will cause gunicorn to fail at startup because the database migration chain is broken. You must upgrade through each release in between.
 
-### Safe upgrade path (example: 2024.12.x → 2026.2.1)
+### Safe upgrade path
 
-Run each step fully before moving to the next — wait until containers are healthy:
+1. Take a backup, and restore it somewhere to prove it works. Authentik can't be downgraded, so the way back is a restore.
+2. Move to the newest patch of the release you're on, then through **every** release after it, in order. The [release notes](https://docs.goauthentik.io/releases/) list them. Read the notes for each one.
+3. For each step, set `AUTHENTIK_TAG` in `.env` to that exact version and run:
 
 ```bash
-# Step 1 — upgrade to mid-2025
-# In .env: AUTHENTIK_TAG=2025.2.4
 docker compose pull && docker compose up -d
-# Wait for: docker compose logs server --follow  (look for "startup complete")
-
-# Step 2 — upgrade to late-2025
-# In .env: AUTHENTIK_TAG=2025.6.4
-docker compose pull && docker compose up -d
-# Wait for healthy
-
-# Step 3 — upgrade to target
-# In .env: AUTHENTIK_TAG=2026.2.1
-docker compose pull && docker compose up -d
+docker compose logs server --follow   # wait for "startup complete" and a healthy container
 ```
+
+With a [standby server](#standby-server-and-failover), rehearse the upgrade there first.
 
 ### If gunicorn failed after a bad jump
 
@@ -137,7 +130,7 @@ In NPM, edit the proxy host for your service:
 
 1. Open the **Advanced** tab
 2. Paste the contents of [`snippets/npm-forward-auth.conf`](snippets/npm-forward-auth.conf)
-3. Replace both `http://YOUR_AUTHENTIK_HOST:9100` with the URL NPM uses to reach Authentik (LAN IP or hostname)
+3. The snippet sends sign-in checks to `authentik_sso`, the primary and standby pair set up under [Standby server and failover](#standby-server-and-failover). With a single Authentik server, replace `authentik_sso` with its address, e.g. `192.168.5.12:9100`
 4. Save
 
 ### Multi-host Docker setup
@@ -154,6 +147,43 @@ AUTHENTIK_HEADER_AUTH=true
 ```
 
 See the BaumLab and BaumLabBackup READMEs for full details.
+
+## Standby server and failover
+
+A second Authentik on another machine, restored from a backup, that NPM uses when the primary is down. Apps and devices only ever use `auth.yourdomain.com`: OAuth apps accept a single issuer address, and passkeys only work on the hostname they were created for.
+
+What to expect:
+
+- People sign in again once when it switches over, and may have to once more when the primary returns. Accounts, passwords, groups and apps are the same.
+- The standby is as old as the backup it was restored from. Restore a new one after changing users, passwords or apps.
+- Changes made while on the standby (new passwords, new users) are not copied back to the primary.
+- NPM is still a single point of failure.
+
+### 1. Build the standby
+
+Restore a BaumLab recovery kit of this stack to the other Docker host. First check that the primary's `AUTHENTIK_TAG` is an exact version: the standby is deployed with the same value, so `latest` would give it a newer Authentik than the primary.
+
+`http://<standby-ip>:9100` should show the login page and accept the same passwords.
+
+### 2. Point NPM at the pair
+
+Do this on the NPM host, in this order. Until the first step is done, nginx rejects the snippets.
+
+1. Copy [`failover/http_top.conf`](failover/http_top.conf) to `<NPM data folder>/nginx/custom/http_top.conf`, fill in both IP addresses, then test and reload nginx (commands are in the file).
+2. Proxy host `auth.yourdomain.com` → Advanced: paste [`failover/auth-host-advanced.conf`](failover/auth-host-advanced.conf).
+3. Every host using forward auth → Advanced: paste its updated snippet from [`snippets/`](snippets/).
+
+### 3. Give the standby its own address (optional)
+
+For maintenance only, e.g. `auth2.yourdomain.com`: a normal NPM proxy host to `<standby-ip>:9100`, with an access list that allows only the maintenance network (e.g. `192.168.8.0/24`). Don't configure apps to use it.
+
+### 4. Test it
+
+Stop the primary stack, open an app in a private window and sign in. Start the primary again and repeat.
+
+### Refreshing the standby
+
+Remove the stack on the standby host, then restore a newer kit with "replace existing data" ticked.
 
 ## Email (Optional)
 
