@@ -51,7 +51,7 @@ services:
       - internal
 
   server:
-    image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG:-latest}
+    image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG:-2026.11.1}
     container_name: authentik-server
     restart: unless-stopped
     deploy:
@@ -68,6 +68,8 @@ services:
       AUTHENTIK_POSTGRESQL__NAME: ${PG_DB:-authentik}
       AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS}
       AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+      # Public address, e.g. https://auth.yourdomain.com — 2026.11 does not start without one
+      AUTHENTIK_WEB__BASE_URL: ${AUTHENTIK_BASE_URL:?set AUTHENTIK_BASE_URL}
       # Optional email for password resets and notifications
       # AUTHENTIK_EMAIL__HOST: ${EMAIL_HOST}
       # AUTHENTIK_EMAIL__PORT: ${EMAIL_PORT:-587}
@@ -92,7 +94,7 @@ services:
       - default
 
   worker:
-    image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG:-latest}
+    image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG:-2026.11.1}
     container_name: authentik-worker
     restart: unless-stopped
     deploy:
@@ -111,6 +113,8 @@ services:
       AUTHENTIK_POSTGRESQL__NAME: ${PG_DB:-authentik}
       AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS}
       AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+      # Public address, e.g. https://auth.yourdomain.com — 2026.11 does not start without one
+      AUTHENTIK_WEB__BASE_URL: ${AUTHENTIK_BASE_URL:?set AUTHENTIK_BASE_URL}
       # Optional email (must match server if set)
       # AUTHENTIK_EMAIL__HOST: ${EMAIL_HOST}
       # AUTHENTIK_EMAIL__PORT: ${EMAIL_PORT:-587}

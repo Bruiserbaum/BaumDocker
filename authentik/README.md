@@ -32,7 +32,8 @@ Fill in the required values:
 |----------|----------------|
 | `AUTHENTIK_SECRET_KEY` | `openssl rand -hex 32` |
 | `PG_PASS` | `openssl rand -hex 32` |
-| `AUTHENTIK_TAG` | Defaults to `latest`. Pin to a specific version if needed (e.g. `2026.2.1`) |
+| `AUTHENTIK_TAG` | The exact version to run, e.g. `2026.11.1`. Don't use `latest`: a redeploy or a restore would jump versions |
+| `AUTHENTIK_BASE_URL` | Public address, e.g. `https://auth.yourdomain.com`. Use the same value on a second server |
 
 ### 2. Create local directories
 
@@ -60,27 +61,26 @@ After setup, the main admin panel is at `http://<your-server-ip>:9100`.
 
 ## Updating
 
-> **⚠ Do not skip major version series.** Jumping directly from e.g. `2024.12.x` to `2026.2.x` will cause gunicorn to fail at startup because the database migration chain is broken. You must upgrade through each year's release series.
+> **⚠ Do not skip major version series.** Jumping directly from e.g. `2024.12.x` to `2026.2.x` will cause gunicorn to fail at startup because the database migration chain is broken. You must upgrade through each release in between.
 
-### Safe upgrade path (example: 2024.12.x → 2026.2.1)
+### Safe upgrade path
 
-Run each step fully before moving to the next — wait until containers are healthy:
+1. Take a backup, and restore it somewhere to prove it works. Authentik can't be downgraded, so the way back is a restore.
+2. Move to the newest patch of the release you're on, then through **every** release after it, in order. The [release notes](https://docs.goauthentik.io/releases/) list them. Read the notes for each one.
+3. For each step, set `AUTHENTIK_TAG` in `.env` to that exact version and run:
 
 ```bash
-# Step 1 — upgrade to mid-2025
-# In .env: AUTHENTIK_TAG=2025.2.4
 docker compose pull && docker compose up -d
-# Wait for: docker compose logs server --follow  (look for "startup complete")
-
-# Step 2 — upgrade to late-2025
-# In .env: AUTHENTIK_TAG=2025.6.4
-docker compose pull && docker compose up -d
-# Wait for healthy
-
-# Step 3 — upgrade to target
-# In .env: AUTHENTIK_TAG=2026.2.1
-docker compose pull && docker compose up -d
+docker compose logs server --follow   # wait for "startup complete" and a healthy container
 ```
+
+After moving to 2026.11, opening an app can fail with a server error for up to 5 minutes because old sign-in data is cached. To clear it at once:
+
+```bash
+docker exec authentik-worker ak shell -c "from django.core.cache import cache; cache.clear()"
+```
+
+With a [second server](#second-server-for-testing), rehearse the upgrade there first.
 
 ### If gunicorn failed after a bad jump
 
@@ -154,6 +154,28 @@ AUTHENTIK_HEADER_AUTH=true
 ```
 
 See the BaumLab and BaumLabBackup READMEs for full details.
+
+## Second server for testing
+
+A second Authentik on another machine, restored from a BaumLab recovery kit. It proves that backups work, is a safe place to try upgrades and changes, and can take over by hand if the primary is lost. Nothing switches to it automatically.
+
+**Set it up or refresh it**
+
+1. Check that the primary's `AUTHENTIK_TAG` is an exact version. The copy is deployed with the same value.
+2. If the second server already has an `authentik` stack, remove it there.
+3. Restore the newest kit to that machine. When refreshing, tick "Replace existing data".
+4. Sign in at `http://<second-server-ip>:9100`. Passkeys only work on the hostname they were created for, so use a password here.
+
+It is as old as the kit it came from, and nothing done on it is copied back.
+
+**Use it when the primary is down**
+
+In NPM, change the primary's IP to the second server's in both places:
+
+- the proxy host `auth.yourdomain.com`: Forward Hostname / IP
+- every host using forward auth: the `proxy_pass` line in its `/outpost.goauthentik.io` block (Advanced tab)
+
+People then sign in again. Change both back once the primary is running.
 
 ## Email (Optional)
 
