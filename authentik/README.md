@@ -32,7 +32,8 @@ Fill in the required values:
 |----------|----------------|
 | `AUTHENTIK_SECRET_KEY` | `openssl rand -hex 32` |
 | `PG_PASS` | `openssl rand -hex 32` |
-| `AUTHENTIK_TAG` | The exact version to run, e.g. `2026.2.1`. Don't use `latest`: a redeploy or a restore would jump versions |
+| `AUTHENTIK_TAG` | The exact version to run, e.g. `2026.11.1`. Don't use `latest`: a redeploy or a restore would jump versions |
+| `AUTHENTIK_BASE_URL` | Public address, e.g. `https://auth.yourdomain.com`. Use the same value on a standby |
 
 ### 2. Create local directories
 
@@ -71,6 +72,12 @@ After setup, the main admin panel is at `http://<your-server-ip>:9100`.
 ```bash
 docker compose pull && docker compose up -d
 docker compose logs server --follow   # wait for "startup complete" and a healthy container
+```
+
+After moving to 2026.11, opening an app can fail with a server error for up to 5 minutes because old sign-in data is cached. To clear it at once:
+
+```bash
+docker exec authentik-worker ak shell -c "from django.core.cache import cache; cache.clear()"
 ```
 
 With a [standby server](#standby-server-and-failover), rehearse the upgrade there first.
