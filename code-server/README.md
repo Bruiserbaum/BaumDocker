@@ -41,7 +41,7 @@ docker compose up -d
 ### 4. Wire up Authentik + NPM (same pattern as every other app in this stack)
 
 1. In Nginx Proxy Manager, add a new Proxy Host for `code.baumwire.com` → this container's host port (`8090` by default).
-2. Paste [`../authentik/snippets/code-server-npm-forward-auth.conf`](../authentik/snippets/code-server-npm-forward-auth.conf) into the Advanced tab (needs the `authentik_sso` pair from [`../authentik/README.md`](../authentik/README.md#standby-server-and-failover), or replace it with your Authentik IP:port). Unlike the other snippets in that folder, this one adds WebSocket upgrade headers — code-server's terminal and live editing need a persistent connection.
+2. Paste [`../authentik/snippets/code-server-npm-forward-auth.conf`](../authentik/snippets/code-server-npm-forward-auth.conf) into the Advanced tab (replace `AUTHENTIK_HOST`). Unlike the other snippets in that folder, this one adds WebSocket upgrade headers — code-server's terminal and live editing need a persistent connection.
 3. In Authentik: Admin → Applications → Providers → Create → Proxy Provider (forward auth, single application, external host `https://code.baumwire.com`), then Admin → Applications → Create to link it, then add it to the embedded outpost.
 
 This part needs an authenticated Authentik admin session + NPM login, so it isn't something that can be scripted blind — see the BaumAI README's "GitHub & Obsidian Vault Access" section for the same click-through pattern already used for `baumagent`/`anythingllm`/`automate`/`dockge`.

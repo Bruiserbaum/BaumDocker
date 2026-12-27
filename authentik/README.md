@@ -33,7 +33,7 @@ Fill in the required values:
 | `AUTHENTIK_SECRET_KEY` | `openssl rand -hex 32` |
 | `PG_PASS` | `openssl rand -hex 32` |
 | `AUTHENTIK_TAG` | The exact version to run, e.g. `2026.11.1`. Don't use `latest`: a redeploy or a restore would jump versions |
-| `AUTHENTIK_BASE_URL` | Public address, e.g. `https://auth.yourdomain.com`. Use the same value on a standby |
+| `AUTHENTIK_BASE_URL` | Public address, e.g. `https://auth.yourdomain.com`. Use the same value on a second server |
 
 ### 2. Create local directories
 
@@ -80,7 +80,7 @@ After moving to 2026.11, opening an app can fail with a server error for up to 5
 docker exec authentik-worker ak shell -c "from django.core.cache import cache; cache.clear()"
 ```
 
-With a [standby server](#standby-server-and-failover), rehearse the upgrade there first.
+With a [second server](#second-server-for-testing), rehearse the upgrade there first.
 
 ### If gunicorn failed after a bad jump
 
@@ -137,7 +137,7 @@ In NPM, edit the proxy host for your service:
 
 1. Open the **Advanced** tab
 2. Paste the contents of [`snippets/npm-forward-auth.conf`](snippets/npm-forward-auth.conf)
-3. The snippet sends sign-in checks to `authentik_sso`, the primary and standby pair set up under [Standby server and failover](#standby-server-and-failover). With a single Authentik server, replace `authentik_sso` with its address, e.g. `192.168.5.12:9100`
+3. Replace both `http://YOUR_AUTHENTIK_HOST:9100` with the URL NPM uses to reach Authentik (LAN IP or hostname)
 4. Save
 
 ### Multi-host Docker setup
@@ -155,42 +155,27 @@ AUTHENTIK_HEADER_AUTH=true
 
 See the BaumLab and BaumLabBackup READMEs for full details.
 
-## Standby server and failover
+## Second server for testing
 
-A second Authentik on another machine, restored from a backup, that NPM uses when the primary is down. Apps and devices only ever use `auth.yourdomain.com`: OAuth apps accept a single issuer address, and passkeys only work on the hostname they were created for.
+A second Authentik on another machine, restored from a BaumLab recovery kit. It proves that backups work, is a safe place to try upgrades and changes, and can take over by hand if the primary is lost. Nothing switches to it automatically.
 
-What to expect:
+**Set it up or refresh it**
 
-- People sign in again once when it switches over, and may have to once more when the primary returns. Accounts, passwords, groups and apps are the same.
-- The standby is as old as the backup it was restored from. Restore a new one after changing users, passwords or apps.
-- Changes made while on the standby (new passwords, new users) are not copied back to the primary.
-- NPM is still a single point of failure.
+1. Check that the primary's `AUTHENTIK_TAG` is an exact version. The copy is deployed with the same value.
+2. If the second server already has an `authentik` stack, remove it there.
+3. Restore the newest kit to that machine. When refreshing, tick "Replace existing data".
+4. Sign in at `http://<second-server-ip>:9100`. Passkeys only work on the hostname they were created for, so use a password here.
 
-### 1. Build the standby
+It is as old as the kit it came from, and nothing done on it is copied back.
 
-Restore a BaumLab recovery kit of this stack to the other Docker host. First check that the primary's `AUTHENTIK_TAG` is an exact version: the standby is deployed with the same value, so `latest` would give it a newer Authentik than the primary.
+**Use it when the primary is down**
 
-`http://<standby-ip>:9100` should show the login page and accept the same passwords.
+In NPM, change the primary's IP to the second server's in both places:
 
-### 2. Point NPM at the pair
+- the proxy host `auth.yourdomain.com`: Forward Hostname / IP
+- every host using forward auth: the `proxy_pass` line in its `/outpost.goauthentik.io` block (Advanced tab)
 
-Do this on the NPM host, in this order. Until the first step is done, nginx rejects the snippets.
-
-1. Copy [`failover/http_top.conf`](failover/http_top.conf) to `<NPM data folder>/nginx/custom/http_top.conf`, fill in both IP addresses, then test and reload nginx (commands are in the file).
-2. Proxy host `auth.yourdomain.com` → Advanced: paste [`failover/auth-host-advanced.conf`](failover/auth-host-advanced.conf).
-3. Every host using forward auth → Advanced: paste its updated snippet from [`snippets/`](snippets/).
-
-### 3. Give the standby its own address (optional)
-
-For maintenance only, e.g. `auth2.yourdomain.com`: a normal NPM proxy host to `<standby-ip>:9100`, with an access list that allows only the maintenance network (e.g. `192.168.8.0/24`). Don't configure apps to use it.
-
-### 4. Test it
-
-Stop the primary stack, open an app in a private window and sign in. Start the primary again and repeat.
-
-### Refreshing the standby
-
-Remove the stack on the standby host, then restore a newer kit with "replace existing data" ticked.
+People then sign in again. Change both back once the primary is running.
 
 ## Email (Optional)
 
