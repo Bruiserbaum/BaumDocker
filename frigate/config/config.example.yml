@@ -5,7 +5,7 @@
 
 mqtt:
   enabled: true
-  host: 192.168.1.10   # REPLACE: Home Assistant / Mosquitto broker IP
+  host: "{FRIGATE_MQTT_HOST}"   # needs Frigate 0.18+; on older versions put the IP here
   port: 1883
   user: "{FRIGATE_MQTT_USER}"
   password: "{FRIGATE_MQTT_PASSWORD}"

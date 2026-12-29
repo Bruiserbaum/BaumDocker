@@ -50,7 +50,7 @@ sudo nano /mnt/nvme/frigate/config/config.yml
 ```
 
 Settings to check:
-- `mqtt.host`: the IP of your broker (normally Home Assistant)
+- `mqtt`: `host`, `user` and `password` should be the `{FRIGATE_MQTT_*}` placeholders, so the real values come from the stack's environment variables (step 3). See [MQTT settings](#mqtt-settings)
 - `go2rtc.streams`: one entry per camera stream. Use the main stream for recording and the sub stream (~640×360) for detection
 - `cameras`: one block per camera. `detect.width`/`height` must match the sub stream resolution
 - `tls.enabled: false`: required so Home Assistant can connect to port 8971 over LAN. For HTTPS, put Frigate behind Nginx Proxy Manager.
@@ -85,6 +85,7 @@ Use the agent tag that matches your Portainer server version if `latest` doesn't
 
 | Variable | Value |
 |----------|-------|
+| `FRIGATE_MQTT_HOST` | IP or DNS name of the MQTT broker (normally Home Assistant). No `mqtt://`, no port |
 | `FRIGATE_MQTT_USER` | MQTT username for Frigate |
 | `FRIGATE_MQTT_PASSWORD` | its password |
 | `FRIGATE_RTSP_USER` | camera username |
@@ -111,9 +112,36 @@ The stack starts with `privileged: true` to make first-time setup easy. Once det
 
 Push the change, then redeploy the stack in Portainer (**Pull and redeploy**, or wait for the GitOps poll).
 
+## MQTT settings
+
+Frigate and Home Assistant must use the same MQTT broker. Without it, Frigate's entities show as **Unavailable** in Home Assistant even when video works.
+
+The three variables above only take effect if the live `config.yml` refers to them:
+
+```yaml
+mqtt:
+  enabled: true
+  host: "{FRIGATE_MQTT_HOST}"
+  port: 1883
+  user: "{FRIGATE_MQTT_USER}"
+  password: "{FRIGATE_MQTT_PASSWORD}"
+```
+
+**Existing installs:** the live file is `/mnt/nvme/frigate/config/config.yml` on the host. Git pulls and stack redeploys never change it, so update this block once by hand:
+
+1. Add the variables to the Portainer stack and redeploy it.
+2. Edit the block above in Frigate's configuration editor, then save and restart.
+
+Do it in that order: Frigate won't accept a placeholder whose variable is missing from the container.
+
+- `{FRIGATE_MQTT_HOST}` needs Frigate **0.18 or later**. On older versions, put the IP in `mqtt.host`.
+- The port isn't a variable, because Frigate only accepts a number there. Change it in `config.yml` if your broker doesn't use 1883.
+- If Frigate and the broker are on different VLANs, allow TCP 1883 from Frigate to the broker.
+- `client_id` defaults to `frigate`. If you run a second Frigate on the same broker, give each its own `client_id` and `topic_prefix`.
+
 ## Home Assistant
 
-1. In Home Assistant, create an MQTT user for Frigate (Settings → People → Users, or a Mosquitto login) and put it in `.env`.
+1. In Home Assistant, create an MQTT user for Frigate (Settings → People → Users, or a Mosquitto login) and set the `FRIGATE_MQTT_*` variables on the stack.
 2. Install the **Frigate** integration: **HACS → search "Frigate" → Download**, then restart HA.
 3. **Settings → Devices & Services → Add Integration → Frigate**
    - URL: `http://192.168.5.9:8971`
